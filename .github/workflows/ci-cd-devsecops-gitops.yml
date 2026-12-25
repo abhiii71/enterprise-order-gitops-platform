@@ -10,6 +10,7 @@ on:
 permissions:
   id-token: write
   contents: write
+  pull-requests: read
   security-events: write
 
 env:
@@ -36,6 +37,8 @@ jobs:
 
       - name: Gitleaks Secret Scan
         uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Semgrep SAST Scan
         uses: semgrep/semgrep-action@v1
