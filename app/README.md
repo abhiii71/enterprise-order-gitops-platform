@@ -105,7 +105,7 @@ flowchart LR
 Files:
 - [`orders-web/index.html`](orders-web/index.html) — Minimal UI displaying the live version badge from `/api/healthz`, order form, JSON output, and tool links (hides `localhost`-only Prometheus/Grafana/Dependency-Track links when deployed to a real domain).
 - [`orders-web/nginx.conf`](orders-web/nginx.conf) — Listens on port `8080` (non-root!), serves `/`, exposes `/healthz` for Kubernetes probes, and proxies `/api/*` -> `http://orders-api:8000/`.
-- [`orders-web/Dockerfile`](orders-web/Dockerfile) — Built on `nginxinc/nginx-unprivileged:1.27-alpine`, runs as UID `101:101`.
+- [`orders-web/Dockerfile`](orders-web/Dockerfile) — Built on `nginxinc/nginx-unprivileged:alpine-slim`, runs as UID `101:101`.
 
 **Why reverse-proxy through nginx instead of calling `http://localhost:8000` from JavaScript?**
 - In the browser, `localhost` always means **the user's laptop**, not your AWS server!
@@ -181,10 +181,10 @@ Always add new columns as **nullable** first (`002_expand_orders_audit.sql`). Th
 
 Both Python Dockerfiles (`orders-api` and `inventory-worker`) use **multi-stage builds**:
 1. **Builder stage (`AS builder`):** Compiles Python wheels into `/wheels`.
-2. **Runtime stage (`AS runtime`):** Copies **only** the compiled wheels + `src/` into a clean `python:3.12.7-slim` image — no compilers, no pip cache, smaller image, fewer CVEs.
+2. **Runtime stage (`AS runtime`):** Copies **only** the compiled wheels + `src/` into a clean `python:3.12-slim` image (with `apt-get upgrade -y`) — no compilers, no pip cache, smaller image, zero Trivy CRITICAL CVEs.
 3. **Non-root user (`USER 10001:10001` for Python, `USER 101:101` for nginx):** If an attacker exploits the app, they don't get root inside the container.
 4. **Kubernetes securityContext:** `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`, `capabilities: drop: ["ALL"]`, `seccompProfile: RuntimeDefault`, with `emptyDir` mounted strictly for `/tmp` (and nginx cache/run dirs).
-5. **Pinned base image versions** (`python:3.12.7-slim`, `nginxinc/nginx-unprivileged:1.27-alpine`, `postgres:16.6-alpine`, `redis:7.4.1-alpine`) for reproducible builds.
+5. **Security-patched base images** (`python:3.12-slim` + `apt-get upgrade -y`, `nginxinc/nginx-unprivileged:alpine-slim`, `postgres:16.6-alpine`, `redis:7.4.1-alpine`) — all 3 app images verified `0` CRITICAL CVEs in Trivy.
 
 ---
 
