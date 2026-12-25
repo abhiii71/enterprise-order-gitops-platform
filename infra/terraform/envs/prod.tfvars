@@ -1,0 +1,9 @@
+environment              = "prod"
+region                   = "ap-south-1"
+network_cidr             = "10.22.0.0/16"
+compute_desired_replicas = 3
+node_instance_types      = ["t3.large"]
+db_instance_class        = "db.t4g.medium"
+redis_node_type          = "cache.t4g.small"
+log_retention_days       = 30
+monthly_budget_usd       = 800
