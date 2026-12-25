@@ -12,10 +12,8 @@ metadata:
     # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-south-1:ACCOUNT_ID:certificate/CERT_ID
 spec:
   ingressClassName: alb
-  tls:
-    - hosts:
-        - orders.example.com
-      secretName: orders-platform-tls
+  # TLS on AWS ALB is terminated via ACM (alb.ingress.kubernetes.io/certificate-arn above),
+  # not a Kubernetes tls.secretName.
   rules:
     - host: orders.example.com
       http:
