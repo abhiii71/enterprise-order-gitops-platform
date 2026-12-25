@@ -18,6 +18,7 @@ Create `db/migrations/003_expand_orders_customer_email.sql`:
 ALTER TABLE orders
     ADD COLUMN IF NOT EXISTS customer_email VARCHAR(256) NULL;
 ```
+> **Kubernetes note:** `deploy/kustomize/base/db-migrations-configmap.yaml` holds a copy of the SQL files for the PreSync `db-migrate` Job — add `003_expand_orders_customer_email.sql` there too before deploying to Kind/EKS.
 
 ## Step 3: Update `orders-api` and `orders-web`
 1. In `app/orders-api/src/main.py`, add `customer_email: str | None = Field(default=None, max_length=256)` to `OrderRequest`, include `customer_email` in `INSERT INTO orders` and `SELECT ... FROM orders`, and return it in the response JSON.

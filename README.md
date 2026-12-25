@@ -126,7 +126,7 @@ Use this table as your study checklist — every core DevOps concept maps to rea
 
 | Concept | Tool / Pattern | Why We Use It (Trade-Offs) | Where to Read It |
 | --- | --- | --- | --- |
-| **Containerization** | Multi-stage Dockerfiles (`python:3.12.7-slim`, `nginx-unprivileged`) | Smaller images, fewer CVEs, non-root UID (`10001` / `101`), `readOnlyRootFilesystem`, dropped Linux caps. | `app/*/Dockerfile` |
+| **Containerization** | Multi-stage Dockerfiles (`python:3.12-slim`, `nginx-unprivileged:alpine-slim`) | Smaller images, zero Trivy CRITICAL CVEs, non-root UID (`10001` / `101`), `readOnlyRootFilesystem`, dropped Linux caps. | `app/*/Dockerfile` |
 | **Local Orchestration** | Docker Compose v2/v5 profiles + healthchecks | One-command local parity (Postgres, Redis, auto-migration, API, worker, web, Prometheus, Grafana, optional Dependency-Track). | `docker-compose.yml` |
 | **Reverse Proxy & CORS** | `nginx` in `orders-web` (`/api/*` -> `orders-api:8000/`) | Same-origin API calls eliminate hardcoded `localhost` URLs and CORS errors across Compose, Kind, and AWS ALB. | `app/orders-web/nginx.conf` |
 | **Database Reliability** | Transactional Outbox + `FOR UPDATE SKIP LOCKED` + Savepoints | Guarantees no lost events between DB write and async processing; safe horizontal worker scaling; poison-payload isolation prevents head-of-line blocking. | `app/inventory-worker/src/worker.py` |
