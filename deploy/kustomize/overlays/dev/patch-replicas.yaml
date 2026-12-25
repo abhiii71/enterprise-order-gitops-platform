@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: platform-runtime-config
+data:
+  ENABLE_DEBUG_ENDPOINTS: "true"
+  CORS_ALLOW_ORIGINS: "https://dev.orders.example.com"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders-api
+spec:
+  replicas: 1
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: orders-api-hpa
+spec:
+  minReplicas: 1
+  maxReplicas: 3
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orders-api-pdb
+spec:
+  minAvailable: 0
+---
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: platform-runtime-secrets
+spec:
+  data:
+    - secretKey: DATABASE_URL
+      remoteRef:
+        key: enterprise-order-gitops-platform-dev/runtime
+        property: DATABASE_URL
+    - secretKey: REDIS_URL
+      remoteRef:
+        key: enterprise-order-gitops-platform-dev/runtime
+        property: REDIS_URL

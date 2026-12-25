@@ -1,0 +1,81 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-migrate
+  labels:
+    app.kubernetes.io/name: db-migrate
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-migrate
+    spec:
+      serviceAccountName: sa-platform-workload
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: migrate
+          image: postgres:16.6-alpine
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "-eu", "-c"]
+          args:
+            - |
+              echo "[migrate] Waiting for PostgreSQL to accept connections..."
+              for i in $(seq 1 30); do
+                if psql "$DATABASE_URL" -c "SELECT 1" >/dev/null 2>&1; then
+                  break
+                fi
+                sleep 2
+              done
+              psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(128) PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW());"
+              for f in /migrations/*.sql; do
+                ver="$(basename "$f")"
+                applied="$(psql "$DATABASE_URL" -tAc "SELECT 1 FROM schema_migrations WHERE version='${ver}'")"
+                if [ "$applied" = "1" ]; then
+                  echo "[migrate] Skipping already applied: ${ver}"
+                  continue
+                fi
+                echo "[migrate] Applying ${ver}..."
+                psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f "$f"
+                psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO schema_migrations (version) VALUES ('${ver}');"
+              done
+              echo "[migrate] All migrations complete."
+          envFrom:
+            - secretRef:
+                name: platform-runtime-secrets
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+              readOnly: true
+            - name: tmp-dir
+              mountPath: /tmp
+      volumes:
+        - name: migrations
+          configMap:
+            name: db-migrations-sql
+        - name: tmp-dir
+          emptyDir: {}

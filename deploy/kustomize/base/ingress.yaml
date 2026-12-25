@@ -1,0 +1,46 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: orders-platform-ingress
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    # Replace with your AWS ACM Certificate ARN when deploying to EKS:
+    # alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-south-1:ACCOUNT_ID:certificate/CERT_ID
+spec:
+  ingressClassName: alb
+  tls:
+    - hosts:
+        - orders.example.com
+      secretName: orders-platform-tls
+  rules:
+    - host: orders.example.com
+      http:
+        paths:
+          # Route /healthz and /readyz directly to orders-api for ALB target health checks.
+          # Route / (including /api/*) to orders-web, whose nginx proxies /api/* -> orders-api:8000/*
+          # while stripping the /api prefix identically in Compose, Kind, and AWS EKS.
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: orders-api
+                port:
+                  number: 8000
+          - path: /readyz
+            pathType: Exact
+            backend:
+              service:
+                name: orders-api
+                port:
+                  number: 8000
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: orders-web
+                port:
+                  number: 8080
