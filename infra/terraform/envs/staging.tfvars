@@ -1,0 +1,9 @@
+environment              = "staging"
+region                   = "ap-south-1"
+network_cidr             = "10.21.0.0/16"
+compute_desired_replicas = 2
+node_instance_types      = ["t3.medium"]
+db_instance_class        = "db.t4g.small"
+redis_node_type          = "cache.t4g.small"
+log_retention_days       = 14
+monthly_budget_usd       = 250
