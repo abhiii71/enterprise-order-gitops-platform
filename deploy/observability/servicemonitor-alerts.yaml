@@ -1,0 +1,31 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: orders-api-monitor
+  labels:
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: orders-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: orders-api-slo-alerts
+spec:
+  groups:
+    - name: orders.api.slo
+      rules:
+        - alert: OrdersApiHighErrorRate
+          expr: (sum(rate(platform_http_errors_total[5m])) / clamp_min(sum(rate(platform_http_requests_total[5m])), 1)) > 0.05
+          for: 3m
+          labels:
+            severity: critical
+          annotations:
+            summary: "orders-api 5xx error rate > 5% for 3 minutes"
+            runbook: "docs/runbooks/01-gitops-sync-auto-rollback.md"

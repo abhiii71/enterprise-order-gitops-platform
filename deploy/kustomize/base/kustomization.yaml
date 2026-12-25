@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - serviceaccount-rbac.yaml
+  - quota-limitrange.yaml
+  - networkpolicy.yaml
+  - configmap-secret.yaml
+  - db-migrations-configmap.yaml
+  - pdb.yaml
+  - orders-api-deployment.yaml
+  - orders-api-service.yaml
+  - orders-web-deployment.yaml
+  - inventory-worker-deployment.yaml
+  - migration-job.yaml
+  - hpa.yaml
+  - ingress.yaml
+labels:
+  - includeSelectors: false
+    includeTemplates: true
+    pairs:
+      app.kubernetes.io/part-of: enterprise-order-gitops-platform
+      finops.platform.io/cost-center: cc-platform-devops
+      finops.platform.io/managed-by: argocd
+      finops.platform.io/project: enterprise-order-gitops-platform

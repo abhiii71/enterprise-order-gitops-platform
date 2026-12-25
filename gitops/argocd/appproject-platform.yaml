@@ -1,0 +1,21 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: enterprise-platform
+  namespace: argocd
+spec:
+  description: Least-privilege GitOps project for Enterprise Order Platform
+  sourceRepos:
+    - "https://github.com/abhiii71/enterprise-order-gitops-platform.git"
+  destinations:
+    - namespace: "platform-local"
+      server: "https://kubernetes.default.svc"
+    - namespace: "platform-dev"
+      server: "https://kubernetes.default.svc"
+    - namespace: "platform-staging"
+      server: "https://kubernetes.default.svc"
+    - namespace: "platform-prod"
+      server: "https://kubernetes.default.svc"
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace

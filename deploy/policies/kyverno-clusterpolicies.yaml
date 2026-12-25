@@ -1,0 +1,63 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: enforce-platform-guardrails
+spec:
+  validationFailureAction: Enforce
+  background: true
+  rules:
+    - name: disallow-latest-tag
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+      validate:
+        message: "Mutable ':latest' tags are prohibited."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"
+    - name: disallow-privileged-and-escalation
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+      validate:
+        message: "Containers must not run privileged or allow privilege escalation."
+        pattern:
+          spec:
+            containers:
+              - securityContext:
+                  =(privileged): false
+                  allowPrivilegeEscalation: false
+    - name: require-non-root-and-limits
+      match:
+        any:
+          - resources:
+              kinds: ["Pod"]
+      validate:
+        message: "Pods must run as non-root and define CPU/memory limits."
+        pattern:
+          spec:
+            securityContext:
+              runAsNonRoot: true
+            containers:
+              - resources:
+                  limits:
+                    cpu: "?*"
+                    memory: "?*"
+    - name: require-finops-labels
+      match:
+        any:
+          - resources:
+              kinds: ["Deployment", "StatefulSet"]
+      validate:
+        message: "Workloads must define mandatory FinOps labels (part-of, project, cost-center, managed-by, environment)."
+        pattern:
+          metadata:
+            labels:
+              app.kubernetes.io/part-of: "?*"
+              finops.platform.io/project: "?*"
+              finops.platform.io/cost-center: "?*"
+              finops.platform.io/managed-by: "?*"
+              finops.platform.io/environment: "?*"

@@ -1,0 +1,168 @@
+name: Order Platform DevSecOps & GitOps Delivery
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*.*.*"]
+
+permissions:
+  id-token: write
+  contents: write
+  security-events: write
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  ECR_REGISTRY: ${{ vars.ECR_REGISTRY || '' }}
+  ECR_REPO_PREFIX: ${{ vars.ECR_REPO_PREFIX || 'enterprise-order-gitops-platform-dev' }}
+  AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN || '' }}
+  DEFAULT_REGISTRY: ghcr.io/abhiii71
+
+jobs:
+  security-and-policy-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Shell & Python Syntax Checks
+        run: |
+          for s in scripts/*.sh; do
+            bash -n "$s"
+          done
+          python3 -m py_compile app/orders-api/src/main.py app/inventory-worker/src/worker.py
+
+      - name: Gitleaks Secret Scan
+        uses: gitleaks/gitleaks-action@v2
+
+      - name: Semgrep SAST Scan
+        uses: semgrep/semgrep-action@v1
+        with:
+          config: p/python p/owasp-top-ten p/dockerfile
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      - name: Terraform Validate & Kustomize OPA Check
+        run: |
+          terraform -chdir=infra/terraform fmt -check -recursive
+          terraform -chdir=infra/terraform init -backend=false
+          terraform -chdir=infra/terraform validate
+          for env in local dev staging prod; do
+            kubectl kustomize "deploy/kustomize/overlays/${env}" > "/tmp/rendered-${env}.yaml"
+            docker run --rm -v "/tmp:/tmp" -v "$PWD:/work" openpolicyagent/conftest:v0.56.0 test \
+              "/tmp/rendered-${env}.yaml" \
+              --policy /work/deploy/policies/k8s_guardrails.rego \
+              --all-namespaces
+          done
+
+  build-sbom-trivy-and-deliver:
+    needs: security-and-policy-gates
+    runs-on: ubuntu-latest
+    env:
+      DTRACK_URL: ${{ vars.DTRACK_URL }}
+      DTRACK_API_KEY: ${{ secrets.DTRACK_API_KEY }}
+    outputs:
+      immutable_tag: ${{ steps.tag.outputs.value }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: tag
+        run: |
+          SHORT_SHA="${GITHUB_SHA::12}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}-sha-${SHORT_SHA}"
+          else
+            TAG="v1.0.0-sha-${SHORT_SHA}"
+          fi
+          if [[ ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-sha-[0-9a-f]{12}$ || "${TAG}" == *"000000000000"* ]]; then
+            echo "Invalid immutable image tag: ${TAG}" >&2
+            exit 1
+          fi
+          echo "value=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Verified immutable tag: ${TAG}"
+
+      - name: Configure AWS Credentials via OIDC (no static keys)
+        if: github.event_name != 'pull_request' && env.AWS_DEPLOY_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to Amazon ECR
+        if: github.event_name != 'pull_request' && env.AWS_DEPLOY_ROLE_ARN != ''
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build, Syft SBOM, Trivy Gate (all services)
+        run: |
+          mkdir -p artifacts
+          if [[ -n "${{ steps.login-ecr.outputs.registry }}" ]]; then
+            REPO_BASE="${{ steps.login-ecr.outputs.registry }}/${ECR_REPO_PREFIX}"
+          elif [[ -n "${ECR_REGISTRY}" ]]; then
+            REPO_BASE="${ECR_REGISTRY}/${ECR_REPO_PREFIX}"
+          else
+            REPO_BASE="${DEFAULT_REGISTRY}"
+          fi
+          echo "TARGET_REPO_BASE=${REPO_BASE}" >> "$GITHUB_ENV"
+          for svc in orders-api inventory-worker orders-web; do
+            IMG="${REPO_BASE}/${svc}:${{ steps.tag.outputs.value }}"
+            docker build --build-arg APP_VERSION="${{ steps.tag.outputs.value }}" -t "${IMG}" "app/${svc}"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/syft:v1.18.1 \
+              "${IMG}" -o cyclonedx-json > "artifacts/sbom-${svc}.json"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.58.1 image \
+              --severity CRITICAL --ignore-unfixed --exit-code 1 "${IMG}"
+          done
+
+      - name: Upload CycloneDX SBOM to OWASP Dependency-Track
+        if: env.DTRACK_URL != '' && env.DTRACK_API_KEY != ''
+        run: |
+          for svc in orders-api inventory-worker orders-web; do
+            curl -fsS -X POST "${DTRACK_URL}/api/v1/bom" \
+              -H "X-Api-Key: ${DTRACK_API_KEY}" \
+              -F "autoCreate=true" \
+              -F "projectName=${svc}" \
+              -F "projectVersion=${{ steps.tag.outputs.value }}" \
+              -F "bom=@artifacts/sbom-${svc}.json"
+          done
+
+      - name: Push Images to Amazon ECR & Verify Digest
+        if: github.event_name != 'pull_request' && env.AWS_DEPLOY_ROLE_ARN != ''
+        run: |
+          for svc in orders-api inventory-worker orders-web; do
+            IMG="${TARGET_REPO_BASE}/${svc}:${{ steps.tag.outputs.value }}"
+            docker push "${IMG}"
+            DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "${IMG}")"
+            echo "Verified pushed image: ${DIGEST}"
+            test -n "${DIGEST}"
+          done
+
+      - name: Update Dev GitOps Overlay & Push Commit
+        if: github.event_name != 'pull_request' && env.AWS_DEPLOY_ROLE_ARN != ''
+        run: |
+          OVERLAY="deploy/kustomize/overlays/dev/kustomization.yaml"
+          TAG="${{ steps.tag.outputs.value }}"
+          REPO_BASE="${TARGET_REPO_BASE}"
+          python3 - "$OVERLAY" "$REPO_BASE" "$TAG" <<'PY'
+          import re, sys
+          path, repo_base, tag = sys.argv[1], sys.argv[2], sys.argv[3]
+          text = open(path).read()
+          for svc in ("orders-api", "inventory-worker", "orders-web"):
+              pattern = rf"(name:\s*ghcr\.io/abhiii71/{svc}\n)(?:\s+newName:.*\n)?(\s+newTag:\s*).*"
+              repl = rf"\1  newName: {repo_base}/{svc}\n\2{tag}"
+              text, n = re.subn(pattern, repl, text)
+              if n != 1:
+                  raise SystemExit(f"Expected 1 match for {svc}, found {n}")
+          open(path, "w").write(text)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$OVERLAY"
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(gitops): promote dev to ${TAG} [skip ci]"
+            git push origin HEAD:main
+          fi
