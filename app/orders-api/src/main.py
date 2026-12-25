@@ -107,7 +107,11 @@ cb = CircuitBreaker(
 )
 
 
-async def retry_with_backoff(coro_fn, max_attempts: int = 3, base_delay: float = 0.2):
+RETRY_MAX_ATTEMPTS = int(os.getenv("RETRY_MAX_ATTEMPTS", "3"))
+RETRY_BASE_DELAY_SECONDS = float(os.getenv("RETRY_BASE_DELAY_SECONDS", "0.2"))
+
+
+async def retry_with_backoff(coro_fn, max_attempts: int = RETRY_MAX_ATTEMPTS, base_delay: float = RETRY_BASE_DELAY_SECONDS):
     for attempt in range(1, max_attempts + 1):
         try:
             return await coro_fn()
