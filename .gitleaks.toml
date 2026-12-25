@@ -1,0 +1,10 @@
+title = "Enterprise Order GitOps Platform - Gitleaks Rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "cloud-secret-access-key"
+description = "Detect cloud secret access keys"
+regex = '''(?i)(aws_secret_access_key|secret_access_key)\s*[:=]\s*['"]?[A-Za-z0-9/+=]{40}['"]?'''
+tags = ["secret", "cloud"]
