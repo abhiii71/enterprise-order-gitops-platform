@@ -1,0 +1,190 @@
+services:
+  postgres:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-orders_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-orders_pass_local}
+      POSTGRES_DB: ${POSTGRES_DB:-orders_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orders_app} -d ${POSTGRES_DB:-orders_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7.4.1-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    image: postgres:16.6-alpine
+    restart: "no"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-orders_app}:${POSTGRES_PASSWORD:-orders_pass_local}@postgres:5432/${POSTGRES_DB:-orders_db}
+    volumes:
+      - ./db/migrations:/migrations:ro
+    entrypoint: ["/bin/sh", "-eu", "-c"]
+    command:
+      - |
+        psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE TABLE IF NOT EXISTS schema_migrations (version VARCHAR(128) PRIMARY KEY, applied_at TIMESTAMPTZ DEFAULT NOW());"
+        for f in /migrations/*.sql; do
+          ver=$$(basename "$$f")
+          applied=$$(psql "$$DATABASE_URL" -tAc "SELECT 1 FROM schema_migrations WHERE version='$$ver'")
+          if [ "$$applied" = "1" ]; then
+            echo "[migrate] Skipping already applied: $$ver"
+            continue
+          fi
+          echo "[migrate] Applying $$ver..."
+          psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -1 -f "$$f"
+          psql "$$DATABASE_URL" -v ON_ERROR_STOP=1 -c "INSERT INTO schema_migrations (version) VALUES ('$$ver');"
+        done
+        echo "[migrate] All migrations complete."
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  orders-api:
+    build:
+      context: ./app/orders-api
+      args:
+        APP_VERSION: ${APP_VERSION:-v1.0.0}
+    image: ${API_IMAGE:-orders-api:v1.0.0}
+    environment:
+      APP_VERSION: ${APP_VERSION:-v1.0.0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-orders_app}:${POSTGRES_PASSWORD:-orders_pass_local}@postgres:5432/${POSTGRES_DB:-orders_db}
+      REDIS_URL: redis://redis:6379/0
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://127.0.0.1:3001,http://localhost:3001}
+      ENABLE_DEBUG_ENDPOINTS: ${ENABLE_DEBUG_ENDPOINTS:-true}
+      CHAOS_FORCE_FAIL_READY: ${CHAOS_FORCE_FAIL_READY:-false}
+    ports:
+      - "8000:8000"
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/readyz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  inventory-worker:
+    build:
+      context: ./app/inventory-worker
+      args:
+        APP_VERSION: ${APP_VERSION:-v1.0.0}
+    image: ${WORKER_IMAGE:-inventory-worker:v1.0.0}
+    environment:
+      APP_VERSION: ${APP_VERSION:-v1.0.0}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-orders_app}:${POSTGRES_PASSWORD:-orders_pass_local}@postgres:5432/${POSTGRES_DB:-orders_db}
+      REDIS_URL: redis://redis:6379/0
+      MAX_EVENT_ATTEMPTS: ${MAX_EVENT_ATTEMPTS:-3}
+    stop_grace_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  orders-web:
+    build:
+      context: ./app/orders-web
+    image: ${WEB_IMAGE:-orders-web:v1.0.0}
+    ports:
+      - "3001:8080"
+    depends_on:
+      orders-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      orders-api:
+        condition: service_healthy
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin_local_change_me}
+    volumes:
+      - ./deploy/observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deploy/observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./deploy/observability/grafana-dashboard.json:/var/lib/grafana/dashboards/red.json:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+  dtrack-init:
+    image: postgres:16.6-alpine
+    profiles: ["security"]
+    restart: "no"
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-orders_pass_local}
+    entrypoint: ["/bin/sh", "-eu", "-c"]
+    command:
+      - |
+        psql -h postgres -U "${POSTGRES_USER:-orders_app}" -d "${POSTGRES_DB:-orders_db}" -v ON_ERROR_STOP=1 <<-'EOSQL'
+          SELECT 'CREATE DATABASE dtrack'
+          WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'dtrack')\gexec
+        EOSQL
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dtrack-apiserver:
+    image: dependencytrack/apiserver:4.12.2
+    profiles: ["security"]
+    environment:
+      ALPINE_DATABASE_MODE: external
+      ALPINE_DATABASE_DRIVER: org.postgresql.Driver
+      ALPINE_DATABASE_URL: jdbc:postgresql://postgres:5432/dtrack
+      ALPINE_DATABASE_USERNAME: ${POSTGRES_USER:-orders_app}
+      ALPINE_DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-orders_pass_local}
+    ports:
+      - "8081:8080"
+    depends_on:
+      dtrack-init:
+        condition: service_completed_successfully
+    volumes:
+      - dtrack_data:/data
+
+  dtrack-frontend:
+    image: dependencytrack/frontend:4.12.2
+    profiles: ["security"]
+    environment:
+      API_BASE_URL: http://localhost:8081
+    ports:
+      - "8082:8080"
+    depends_on:
+      - dtrack-apiserver
+
+volumes:
+  pg_data:
+  dtrack_data:
