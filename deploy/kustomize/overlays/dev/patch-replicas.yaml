@@ -4,7 +4,8 @@ metadata:
   name: platform-runtime-config
 data:
   ENABLE_DEBUG_ENDPOINTS: "true"
-  CORS_ALLOW_ORIGINS: "https://dev.orders.example.com"
+  # orders-web nginx proxies /api/* on the same origin, so ALB DNS works without a custom domain.
+  CORS_ALLOW_ORIGINS: "http://127.0.0.1:3001,http://localhost:3001"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -27,6 +28,16 @@ metadata:
   name: orders-api-pdb
 spec:
   minAvailable: 0
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: orders-platform-ingress
+  annotations:
+    # HTTP-only on ALB DNS for dev testing until a custom domain and ACM certificate ARN are available.
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+    alb.ingress.kubernetes.io/ssl-redirect: null
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
 ---
 apiVersion: external-secrets.io/v1beta1
 kind: ExternalSecret

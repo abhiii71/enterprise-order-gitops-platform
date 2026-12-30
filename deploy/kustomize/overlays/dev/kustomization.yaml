@@ -7,6 +7,14 @@ components:
   - ../../components/external-secrets
 patches:
   - path: patch-replicas.yaml
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: orders-platform-ingress
+    patch: |-
+      - op: remove
+        path: /spec/rules/0/host
 images:
   - name: ghcr.io/abhiii71/orders-api
     newTag: v1.0.0
