@@ -41,10 +41,11 @@ flowchart LR
 
     subgraph GitOps["2. GitOps Control Plane (Argo CD)"]
         G --> H["AppProject + Applications (local/dev/staging/prod)"]
-        H --> P0["PreSync Hook: db-migrate Job"]
-        P0 --> W0["Wave -1/0: RBAC, Quota, NetPol, ConfigMap, ExternalSecret, PDB"]
-        W0 --> W1["Wave 1: orders-api, inventory-worker, orders-web"]
-        W1 --> W2["Wave 2: HPA (ignored by Argo diff), Ingress"]
+        H --> W0["Wave -1: SA/RBAC, SecretStore, Quota, NetPol"]
+        W0 --> W1["Wave 0: ExternalSecret, ConfigMap, db-migrations-sql, PDB"]
+        W1 --> W2["Wave 1: Sync Hook db-migrate Job"]
+        W2 --> W3["Wave 2: orders-api, inventory-worker, orders-web"]
+        W3 --> W4["Wave 3: HPA (ignored by Argo diff), Ingress"]
         H -. "selfHeal: true" .-> Runtime
     end
 
@@ -131,7 +132,7 @@ Use this table as your study checklist — every core DevOps concept maps to rea
 | **Reverse Proxy & CORS** | `nginx` in `orders-web` (`/api/*` -> `orders-api:8000/`) | Same-origin API calls eliminate hardcoded `localhost` URLs and CORS errors across Compose, Kind, and AWS ALB. | `app/orders-web/nginx.conf` |
 | **Database Reliability** | Transactional Outbox + `FOR UPDATE SKIP LOCKED` + Savepoints | Guarantees no lost events between DB write and async processing; safe horizontal worker scaling; poison-payload isolation prevents head-of-line blocking. | `app/inventory-worker/src/worker.py` |
 | **Idempotency** | `Idempotency-Key` + SHA-256 request hash | Safe client retries on flaky networks; returns `409 Conflict` if same key is reused with a different payload. | `app/orders-api/src/main.py` |
-| **Zero-Downtime Migrations** | Expand-and-Contract SQL + `PreSync` Job | Nullable columns let `v1` and `v2` run simultaneously during rolling deploys and instant rollbacks. | `db/migrations/`, `deploy/kustomize/base/migration-job.yaml` |
+| **Zero-Downtime Migrations** | Expand-and-Contract SQL + `Sync` Wave `1` Job | Nullable columns let `v1` and `v2` run simultaneously during rolling deploys and instant rollbacks. Uses `hook: Sync` at wave `1` (not `PreSync`) so `sa-platform-workload`, `ExternalSecret`, and `db-migrations-sql` exist before the Job starts on fresh namespaces. | `db/migrations/`, `deploy/kustomize/base/migration-job.yaml` |
 | **Resilience** | Retries w/ exponential backoff + jitter, Circuit Breaker | Absorbs transient blips without thundering herds; fails fast (`503`) during sustained DB outages. | `app/orders-api/src/main.py` |
 | **Probes & Graceful Shutdown** | `/healthz` vs `/readyz` + Uvicorn native `SIGTERM` + `preStop` | `/healthz` keeps pods alive during brief DB blips; `/readyz` strictly fails (`503`) when DB/Redis is missing; letting Uvicorn handle `SIGTERM` drains in-flight requests cleanly. | `app/orders-api/src/main.py`, `deploy/kustomize/base/orders-api-deployment.yaml` |
 | **Observability** | Structured JSON logs (`correlation_id`), RED `/metrics`, Prometheus, Grafana | Trace any order from HTTP request through worker DB update; auto-provisioned RED dashboard opens ready to use. | `deploy/observability/` |
@@ -494,4 +495,5 @@ terraform destroy -var-file=envs/dev.tfvars
 - **Why remove `signal.signal` in `orders-api`?** Replacing Uvicorn's signal handlers stops it from initiating graceful shutdown on `SIGTERM`, causing Kubernetes to wait until `SIGKILL` after `terminationGracePeriodSeconds`.
 - **Why `--all-namespaces` for Conftest?** Conftest defaults to `package main`; without `--all-namespaces`, policies in `package k8s.guardrails` silently evaluate zero rules and falsely pass!
 - **Why `ignoreDifferences` for HPA?** Otherwise Argo CD (`selfHeal: true`) and HPA fight endlessly over `/spec/replicas`.
+- **Why `hook: Sync` at wave `1` instead of `hook: PreSync` for `db-migrate`?** Argo CD executes `PreSync` hooks *before* any regular sync wave (`-1`, `0`, ...). On a fresh namespace, `sa-platform-workload`, `ExternalSecret` (`platform-runtime-secrets`), and `db-migrations-sql` wouldn't exist yet, causing a permanent deadlock. Running `db-migrate` as a `Sync` hook at wave `1` guarantees dependencies exist first and apps start afterward in wave `2`.
 - **Live `v1` -> `v2` interview demo:** Follow `docs/v2-live-demo.md`.

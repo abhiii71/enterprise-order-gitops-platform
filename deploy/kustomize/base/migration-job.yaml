@@ -5,9 +5,11 @@ metadata:
   labels:
     app.kubernetes.io/name: db-migrate
   annotations:
-    argocd.argoproj.io/hook: PreSync
+    # Run as a Sync hook at wave 1 (after wave -1 SA/RBAC/SecretStore and wave 0 ExternalSecret/ConfigMaps),
+    # never as PreSync — otherwise fresh AWS namespaces deadlock waiting for resources not yet applied.
+    argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   backoffLimit: 3
   ttlSecondsAfterFinished: 600
