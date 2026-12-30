@@ -264,9 +264,9 @@ Check each item below before running `terraform apply`:
 
 | Item | Current Default | What to Change Later (and Exact File) |
 | --- | --- | --- |
-| **Shared ECR repo (recommended)** | Per-env repo: `${var.name_prefix}/${each.key}` (e.g., `...-dev/orders-api`) | For one shared registry across `dev`, `staging`, and `prod` (so all 3 pull the *exact same* immutable image digest), change `name` to `"${var.project_name}/${each.key}"` in `infra/terraform/modules/registry_storage/main.tf` and set GitHub variable `ECR_REPO_PREFIX=enterprise-order-gitops-platform`. *(Otherwise keep `dev`'s repo as the source and ensure `staging`/`prod` EKS node roles can pull from it.)* |
+| **Shared ECR repo** | Shared: `${var.project_name}/${each.key}` (`enterprise-order-gitops-platform/<svc>`) | Already configured so `dev`, `staging`, and `prod` promote the exact same immutable image digest. *(Set GitHub variable `ECR_REPO_PREFIX=enterprise-order-gitops-platform`, or leave default.)* |
 | **AWS Region** | `ap-south-1` (Mumbai) | If deploying elsewhere (e.g., `us-east-1`), update `region` in `infra/terraform/envs/{dev,staging,prod}.tfvars`, `infra/terraform/versions.tf` (backend block), `deploy/kustomize/components/external-secrets/external-secret.yaml`, and GitHub variable `AWS_REGION`. |
-| **Domain & ACM TLS** | `orders.example.com` (commented cert ARN) | Update `hosts` / `host` and uncomment `alb.ingress.kubernetes.io/certificate-arn` in `deploy/kustomize/base/ingress.yaml` (or per-env patches) with your real ACM certificate ARN. |
+| **Domain & ACM TLS** | `dev`: HTTP-only ALB DNS; `staging`/`prod`: `orders.example.com` | `dev` already serves HTTP (`:80`) on the generated ALB DNS with no domain/ACM cert required. When adding a custom domain later, set `hosts`/`host`, `listen-ports` (80+443), `ssl-redirect: "443"`, and `alb.ingress.kubernetes.io/certificate-arn` in `deploy/kustomize/base/ingress.yaml` (or env patch). |
 | **Browser CORS origins** | `https://*.orders.example.com` | Update `CORS_ALLOW_ORIGINS` in `deploy/kustomize/base/configmap-secret.yaml` and `deploy/kustomize/overlays/{dev,staging,prod}/patch-replicas.yaml`. |
 | **Budget alert email** | `alerts@example.com` | Pass `-var="budget_alert_email=you@domain.com"` (or set in `.tfvars`). |
 | **Existing GitHub OIDC provider** | `enable_github_oidc_provider = true` | Set `enable_github_oidc_provider = false` if your AWS account already has an OIDC provider for `https://token.actions.githubusercontent.com`. |
@@ -369,7 +369,7 @@ Under **GitHub Repo -> Settings -> Secrets and variables -> Actions**:
   - `AWS_REGION`: `ap-south-1`
   - `AWS_DEPLOY_ROLE_ARN`: `<github_actions_role_arn from terraform output>`
   - `ECR_REGISTRY`: `<account-id>.dkr.ecr.ap-south-1.amazonaws.com` *(optional — auto-detected on ECR login)*
-  - `ECR_REPO_PREFIX`: `enterprise-order-gitops-platform-dev` *(set to `enterprise-order-gitops-platform` if using the shared ECR repo option from Step 0)*
+  - `ECR_REPO_PREFIX`: `enterprise-order-gitops-platform` *(optional — already matches shared Terraform ECR repos)*
   - `DTRACK_URL`: *(optional)* Dependency-Track URL
 - **Secrets:**
   - `DTRACK_API_KEY`: *(optional)* Dependency-Track API key
