@@ -3,7 +3,7 @@
 An end-to-end, learning-first **DevOps, GitOps, DevSecOps, and Cloud-Native** platform built to run **locally right now** (Docker Compose or Kind Kubernetes) and deploy cleanly to **AWS EKS** later with zero architecture rewrites.
 
 > **New to this codebase?** Read the [Application Deep-Dive Guide (`app/README.md`)](app/README.md) for a step-by-step explanation of `orders-web`, `orders-api`, `inventory-worker`, PostgreSQL tables, Redis caching, Docker hardening, and image tagging (`v1.0.0` vs real `sha-<commit>` vs `:latest`).
-> **Region note:** Terraform `.tfvars` default to `ap-south-1` (Mumbai) for low latency in India. Override `region` in `infra/terraform/envs/*.tfvars` (e.g., `us-east-1`) if you deploy elsewhere.
+> **Region note:** Terraform `.tfvars` default to `us-east-1`. Override `region` in `infra/terraform/envs/*.tfvars` (e.g., `ap-south-1` for Mumbai) if you deploy elsewhere.
 > **No Azure dependencies:** This repository uses vendor-neutral containers/Kubernetes locally and AWS-native services (`VPC`, `EKS`, `ECR`, `RDS`, `ElastiCache`, `Secrets Manager`, `ALB`, `ACM`, `IAM OIDC`, `S3`, `CloudWatch`, `Budgets`) in Terraform.
 
 ---
@@ -168,7 +168,7 @@ enterprise-order-gitops-platform/
 │   └── migrations/                        # Expand-and-contract SQL migrations
 ├── infra/terraform/
 │   ├── versions.tf / main.tf / variables.tf / outputs.tf
-│   ├── envs/{dev,staging,prod}.tfvars     # AWS environment overrides (ap-south-1)
+│   ├── envs/{dev,staging,prod}.tfvars     # AWS environment overrides (us-east-1)
 │   ├── policies/terraform_guardrails.rego # Real AWS tags/encryption/immutability checks
 │   └── modules/
 │       ├── network/                       # VPC, public/private-app/private-db subnets, NAT
@@ -265,7 +265,7 @@ Check each item below before running `terraform apply`:
 | Item | Current Default | What to Change Later (and Exact File) |
 | --- | --- | --- |
 | **Shared ECR repo** | Shared: `${var.project_name}/${each.key}` (`enterprise-order-gitops-platform/<svc>`) | Already configured so `dev`, `staging`, and `prod` promote the exact same immutable image digest. *(Set GitHub variable `ECR_REPO_PREFIX=enterprise-order-gitops-platform`, or leave default.)* |
-| **AWS Region** | `ap-south-1` (Mumbai) | If deploying elsewhere (e.g., `us-east-1`), update `region` in `infra/terraform/envs/{dev,staging,prod}.tfvars`, `infra/terraform/versions.tf` (backend block), `deploy/kustomize/components/external-secrets/external-secret.yaml`, and GitHub variable `AWS_REGION`. |
+| **AWS Region** | `us-east-1` | If deploying elsewhere (e.g., `ap-south-1`), update `region` in `infra/terraform/envs/{dev,staging,prod}.tfvars`, `infra/terraform/versions.tf` (backend block), `deploy/kustomize/components/external-secrets/external-secret.yaml`, and GitHub variable `AWS_REGION`. |
 | **Domain & ACM TLS** | `dev`: HTTP-only ALB DNS; `staging`/`prod`: `orders.example.com` | `dev` already serves HTTP (`:80`) on the generated ALB DNS with no domain/ACM cert required. When adding a custom domain later, set `hosts`/`host`, `listen-ports` (80+443), `ssl-redirect: "443"`, and `alb.ingress.kubernetes.io/certificate-arn` in `deploy/kustomize/base/ingress.yaml` (or env patch). |
 | **Browser CORS origins** | `https://*.orders.example.com` | Update `CORS_ALLOW_ORIGINS` in `deploy/kustomize/base/configmap-secret.yaml` and `deploy/kustomize/overlays/{dev,staging,prod}/patch-replicas.yaml`. |
 | **Budget alert email** | `alerts@example.com` | Pass `-var="budget_alert_email=you@domain.com"` (or set in `.tfvars`). |
@@ -289,21 +289,18 @@ git push origin main
 
 ### Step 2: Create Terraform Remote State Bucket (One-Time)
 ```bash
-AWS_REGION=ap-south-1
+AWS_REGION=us-east-1
 ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
 BUCKET="enterprise-order-gitops-tfstate-${ACCOUNT_ID}"
 
-aws s3api create-bucket \
-  --bucket "${BUCKET}" \
-  --region "${AWS_REGION}" \
-  --create-bucket-configuration LocationConstraint="${AWS_REGION}"
+aws s3api create-bucket --bucket "${BUCKET}" --region "${AWS_REGION}"
 aws s3api put-bucket-versioning --bucket "${BUCKET}" --versioning-configuration Status=Enabled
 aws s3api put-bucket-encryption --bucket "${BUCKET}" \
   --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 aws s3api put-public-access-block --bucket "${BUCKET}" \
   --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
 ```
-*(Skip `--create-bucket-configuration` if `AWS_REGION=us-east-1`.)*
+*(Add `--create-bucket-configuration LocationConstraint="${AWS_REGION}"` if using a region other than `us-east-1`.)*
 Uncomment the `backend "s3"` block in `infra/terraform/versions.tf` and set `bucket = "${BUCKET}"`.
 
 ### Step 3: Provision AWS Infrastructure with Terraform
@@ -328,7 +325,7 @@ Repeat later for `staging` (`-backend-config="key=platform/staging/terraform.tfs
 ### Step 4: Connect `kubectl` & Install EKS Add-Ons
 ```bash
 ENV=dev
-aws eks update-kubeconfig --region ap-south-1 --name "enterprise-order-gitops-platform-${ENV}-eks"
+aws eks update-kubeconfig --region us-east-1 --name "enterprise-order-gitops-platform-${ENV}-eks"
 kubectl create namespace "platform-${ENV}" --dry-run=client -o yaml | kubectl apply -f -
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f -
 
@@ -366,9 +363,9 @@ kubectl apply -f deploy/policies/kyverno-clusterpolicies.yaml
 ### Step 5: Configure GitHub Actions Variables & Secrets
 Under **GitHub Repo -> Settings -> Secrets and variables -> Actions**:
 - **Variables:**
-  - `AWS_REGION`: `ap-south-1`
+  - `AWS_REGION`: `us-east-1`
   - `AWS_DEPLOY_ROLE_ARN`: `<github_actions_role_arn from terraform output>`
-  - `ECR_REGISTRY`: `<account-id>.dkr.ecr.ap-south-1.amazonaws.com` *(optional — auto-detected on ECR login)*
+  - `ECR_REGISTRY`: `<account-id>.dkr.ecr.us-east-1.amazonaws.com` *(optional — auto-detected on ECR login)*
   - `ECR_REPO_PREFIX`: `enterprise-order-gitops-platform` *(optional — already matches shared Terraform ECR repos)*
   - `DTRACK_URL`: *(optional)* Dependency-Track URL
 - **Secrets:**

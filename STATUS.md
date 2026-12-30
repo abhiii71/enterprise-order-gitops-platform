@@ -34,7 +34,7 @@
 
 ## 2. AWS Resources Terraform Would Create (Per Environment) & Rough Monthly Cost
 
-> Estimates are approximate for `ap-south-1` (Mumbai) assuming 24x7 runtime — actual bills depend on AWS pricing, Spot availability, data transfer, and logs.
+> Estimates are approximate for `us-east-1` assuming 24x7 runtime — actual bills depend on AWS pricing, Spot availability, data transfer, and logs.
 
 | Environment | Major Resources | Rough Monthly Cost (USD) |
 | --- | --- | --- |
