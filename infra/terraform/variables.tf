@@ -13,8 +13,8 @@ variable "environment" {
 
 variable "region" {
   type        = string
-  description = "AWS region. Defaults to ap-south-1 (Mumbai) for low latency in India; override in .tfvars for us-east-1 or others."
-  default     = "ap-south-1"
+  description = "AWS region. Defaults to us-east-1; override in .tfvars for ap-south-1 (Mumbai) or others."
+  default     = "us-east-1"
 }
 
 variable "cost_center" {

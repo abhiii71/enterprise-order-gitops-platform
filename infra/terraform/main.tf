@@ -33,6 +33,7 @@ module "cluster" {
 
 module "registry_storage" {
   source         = "./modules/registry_storage"
+  project_name   = var.project_name
   name_prefix    = local.name_prefix
   mandatory_tags = local.mandatory_tags
 }

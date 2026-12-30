@@ -1,5 +1,5 @@
 environment              = "prod"
-region                   = "ap-south-1"
+region                   = "us-east-1"
 network_cidr             = "10.22.0.0/16"
 compute_desired_replicas = 3
 node_instance_types      = ["t3.large"]

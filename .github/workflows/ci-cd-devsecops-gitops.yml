@@ -14,9 +14,9 @@ permissions:
   security-events: write
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  AWS_REGION: ${{ vars.AWS_REGION || 'us-east-1' }}
   ECR_REGISTRY: ${{ vars.ECR_REGISTRY || '' }}
-  ECR_REPO_PREFIX: ${{ vars.ECR_REPO_PREFIX || 'enterprise-order-gitops-platform-dev' }}
+  ECR_REPO_PREFIX: ${{ vars.ECR_REPO_PREFIX || 'enterprise-order-gitops-platform' }}
   AWS_DEPLOY_ROLE_ARN: ${{ vars.AWS_DEPLOY_ROLE_ARN || '' }}
   DEFAULT_REGISTRY: ghcr.io/abhiii71
 

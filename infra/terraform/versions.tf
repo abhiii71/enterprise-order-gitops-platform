@@ -20,7 +20,7 @@ terraform {
   # backend "s3" {
   #   bucket       = "enterprise-order-gitops-tfstate-<account-id>"
   #   key          = "platform/terraform.tfstate"
-  #   region       = "ap-south-1"
+  #   region       = "us-east-1"
   #   encrypt      = true
   #   use_lockfile = true # Native S3 locking (Terraform >= 1.10); or set dynamodb_table = "tfstate-locks"
   # }
