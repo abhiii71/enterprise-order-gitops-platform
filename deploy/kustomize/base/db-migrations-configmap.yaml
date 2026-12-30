@@ -3,9 +3,7 @@ kind: ConfigMap
 metadata:
   name: db-migrations-sql
   annotations:
-    argocd.argoproj.io/hook: PreSync
-    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
-    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-wave: "0"
 data:
   001_initial_schema.sql: |
     CREATE TABLE IF NOT EXISTS inventory_items (

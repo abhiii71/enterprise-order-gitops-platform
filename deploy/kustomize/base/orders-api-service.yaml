@@ -5,7 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: orders-api
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   type: ClusterIP
   selector:

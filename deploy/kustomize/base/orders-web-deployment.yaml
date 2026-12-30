@@ -5,7 +5,7 @@ metadata:
   labels:
     app.kubernetes.io/name: orders-web
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   replicas: 1
   revisionHistoryLimit: 5
@@ -85,7 +85,7 @@ metadata:
   labels:
     app.kubernetes.io/name: orders-web
   annotations:
-    argocd.argoproj.io/sync-wave: "1"
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   type: ClusterIP
   selector:

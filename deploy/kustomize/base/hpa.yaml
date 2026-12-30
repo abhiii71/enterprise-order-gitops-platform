@@ -3,7 +3,7 @@ kind: HorizontalPodAutoscaler
 metadata:
   name: orders-api-hpa
   annotations:
-    argocd.argoproj.io/sync-wave: "2"
+    argocd.argoproj.io/sync-wave: "3"
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
