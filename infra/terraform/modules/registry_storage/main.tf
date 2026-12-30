@@ -1,3 +1,4 @@
+variable "project_name" { type = string }
 variable "name_prefix" { type = string }
 variable "mandatory_tags" { type = map(string) }
 
@@ -5,9 +6,10 @@ locals {
   services = toset(["orders-api", "inventory-worker", "orders-web"])
 }
 
+# Shared ECR repositories across dev/staging/prod so every environment promotes the exact same immutable digest.
 resource "aws_ecr_repository" "services" {
   for_each             = local.services
-  name                 = "${var.name_prefix}/${each.key}"
+  name                 = "${var.project_name}/${each.key}"
   image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
